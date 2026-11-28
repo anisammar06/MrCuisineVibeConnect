@@ -220,7 +220,7 @@ class ReceiverService : Service() {
             "/check" -> reply(out, 200, linkedMapOf("ok" to true, "message" to "Robot appairé"))
             "/recu" -> received(r, out)
             // Question écrite à l'assistant (comme si on lui parlait) : tests et saisie depuis un PC.
-            "/assistant/dire" -> {
+            "/dire" -> {
                 val len = (r.headers["content-length"]?.toIntOrNull() ?: 0).coerceAtMost(8000)
                 val text = String(readFully(r.body, len), Charsets.UTF_8).trim()
                 if (text.isEmpty() || !app.toque.assistant.Inbox.available(this)) reply(out, 400, linkedMapOf("ok" to false, "message" to "Assistant indisponible ou texte vide"))
