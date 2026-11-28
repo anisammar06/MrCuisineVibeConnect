@@ -20,7 +20,7 @@ import javax.net.ssl.HttpsURLConnection
  * de l'ouvrir ou de l'ajouter. Rien n'est enregistré sans l'accord de la personne.
  */
 object Inbox {
-    enum class Kind { LINK, TEXT, PDF, IMAGE }
+    enum class Kind { LINK, TEXT, PDF, IMAGE, PAGES }
 
     class Item(
         val from: String,
@@ -30,6 +30,8 @@ object Inbox {
         val file: File? = null,
         val mime: String = "",
         @Volatile var imageUrl: String = "",
+        /** Pages imprimées depuis un téléphone (une image JPEG par page). */
+        val pages: List<File> = emptyList(),
     )
 
     /** Dernier message reçu (pour l'outil save_recipe : photo, lien source, expéditeur). */
@@ -77,6 +79,7 @@ object Inbox {
         Kind.TEXT -> "Texte reçu"
         Kind.PDF -> "PDF reçu"
         Kind.IMAGE -> "Photo reçue"
+        Kind.PAGES -> "Page imprimée reçue"
     } + if (i.from.isNotEmpty()) " de ${i.from}" else ""
 
     private fun instruction(i: Item): String {
@@ -107,6 +110,10 @@ N'enregistre rien et n'ouvre rien tant que la personne n'a pas dit oui. Quand el
                 "type" to "base64", "media_type" to "application/pdf",
                 "data" to Base64.encodeToString(f.readBytes(), Base64.NO_WRAP))))
         }
+        Kind.PAGES -> i.pages.map { f ->
+            linkedMapOf<String, Any?>("type" to "image", "source" to linkedMapOf(
+                "type" to "base64", "media_type" to "image/jpeg", "data" to Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)))
+        } + textBlock("Document « ${i.text} » imprimé depuis un téléphone vers le robot : ${i.pages.size} page(s) ci-dessus, dans l'ordre.")
         Kind.IMAGE -> {
             val f = i.file ?: throw IOException("fichier absent")
             listOf(linkedMapOf("type" to "image", "source" to linkedMapOf(

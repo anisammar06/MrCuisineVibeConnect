@@ -171,6 +171,7 @@ internal class Tools(private val c: Context) {
                 item == null -> null
                 item.imageUrl.isNotEmpty() -> Inbox.bytes(c, item.imageUrl, 8 * 1024 * 1024)
                 item.kind == Inbox.Kind.IMAGE && photo != null -> photo.readBytes()
+                item.kind == Inbox.Kind.PAGES && item.pages.isNotEmpty() -> item.pages[0].readBytes()
                 else -> null
             }
             if (bytes != null) {

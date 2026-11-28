@@ -66,7 +66,7 @@ object RobotPrinter {
                 val txt = linkedMapOf(
                     "txtvers" to "1", "qtotal" to "1", "rp" to PATH.trimStart('/'),
                     "ty" to "Robot cuisine Toque", "product" to "(Robot cuisine Toque)", "note" to "Cuisine",
-                    "pdl" to "application/pdf,image/jpeg,image/urf",
+                    "pdl" to "application/pdf,image/pwg-raster,image/jpeg,image/urf",
                     "URF" to "V1.4,CP1,W8,SRGB24,RS300,DM1",
                     "Color" to "T", "Duplex" to "F", "Copies" to "F", "kind" to "document,photo",
                     "printer-state" to "3", "printer-type" to "0x3006", "UUID" to uuid(app),
@@ -304,7 +304,26 @@ object RobotPrinter {
         val fmt = str(r, "document-format")
         val isPdf = fmt == "application/pdf" || (data.size > 4 && String(data, 0, 4, Charsets.US_ASCII) == "%PDF")
         val isJpeg = fmt == "image/jpeg" || (data.size > 3 && (data[0].toInt() and 0xFF) == 0xFF && (data[1].toInt() and 0xFF) == 0xD8)
+        val isRaster = data.size > 4 && String(data, 0, 4, Charsets.US_ASCII) == "RaS2"
         val app = ToqueApp.of(c)
+        if (isRaster) {
+            // Téléphones Android : le service d'impression envoie des pages en image (PWG raster).
+            val title = str(r, "job-name").ifEmpty { str(r, "document-name") }.ifEmpty { "recette" }
+            val pages = try {
+                PwgRaster.pages(data)
+            } catch (e: Exception) {
+                app.log.write("imprimante", "raster illisible : $e")
+                return id
+            }
+            val stamp = System.currentTimeMillis() / 1000
+            val files = pages.mapIndexed { i, b -> Received.target(c, "page-$stamp-${i + 1}.jpg").also { it.writeBytes(b) } }
+            Received.trim(c, Prefs(c).receivedMaxMb)
+            val user = str(r, "requesting-user-name").takeUnless { it.isBlank() || it.equals("mobile", true) || it.equals("anonymous", true) }
+            val from = Inbox.sender(c, null, ip).ifEmpty { user.orEmpty() }
+            app.log.write("imprimante", "« $title » reçu de ${from.ifEmpty { ip }} : ${files.size} page(s) (${Received.size(data.size.toLong())})")
+            if (Inbox.available(c)) Inbox.receive(c, Inbox.Item(from, Inbox.Kind.PAGES, text = title, file = files.first(), mime = "image/jpeg", pages = files))
+            return id
+        }
         if (!isPdf && !isJpeg) {
             app.log.write("imprimante", "document ignoré ($fmt, ${data.size} octets) de $ip")
             return id
@@ -350,7 +369,10 @@ object RobotPrinter {
             .s(0x48, "natural-language-configured", "fr")
             .s(0x48, "generated-natural-language-supported", "fr", "en")
             .s(0x49, "document-format-default", "application/pdf")
-            .s(0x49, "document-format-supported", "application/pdf", "image/jpeg")
+            .s(0x49, "document-format-supported", "application/pdf", "image/pwg-raster", "image/jpeg")
+            .res("pwg-raster-document-resolution-supported", 300)
+            .s(0x44, "pwg-raster-document-type-supported", "srgb_8", "sgray_8")
+            .s(0x44, "pwg-raster-document-sheet-back", "normal")
             .s(0x44, "pdl-override-supported", "attempted")
             .s(0x44, "compression-supported", "none")
             .bool("multiple-document-jobs-supported", false)
