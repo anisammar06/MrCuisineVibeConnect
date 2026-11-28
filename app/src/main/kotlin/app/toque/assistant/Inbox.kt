@@ -93,6 +93,7 @@ Tu as déjà annoncé que tu l'analyses. Fais maintenant, dans l'ordre :
  - si elle existe déjà : dis clairement où (source et nom exact) et propose de l'ouvrir ;
  - sinon, si elle est faisable (entièrement ou en partie) : dis-le et propose de l'ajouter à « Mes recettes », adaptée au robot ;
  - si elle n'est pas faisable au robot : dis-le clairement, puis propose avec plaisir de l'enregistrer quand même dans « Mes recettes » et les favoris, de l'ouvrir et de l'accompagner pas à pas.
+Si le document imprimé est vide ou illisible (certains sites masquent la recette à l'impression), ne t'arrête pas : retrouve la recette sur internet avec la recherche web à partir du titre du document « ${i.text} », puis lis la page avec read_web_page, et continue normalement en disant d'où vient la recette.
 N'enregistre rien et n'ouvre rien tant que la personne n'a pas dit oui. Quand elle accepte, utilise save_recipe (avec open=true ; favorite=true si non faisable au robot ou si elle le demande), ou open_recipe pour la recette déjà présente."""
     }
 
@@ -120,6 +121,18 @@ N'enregistre rien et n'ouvre rien tant que la personne n'a pas dit oui. Quand el
                 "type" to "base64", "media_type" to "image/jpeg", "data" to Base64.encodeToString(jpeg(f, 1568), Base64.NO_WRAP))),
                 textBlock("Photo reçue (capture d'écran, page de livre, fiche recette…)."))
         }
+    }
+
+    /**
+     * Outil de l'assistant : lit une page web (recette trouvée par la recherche web quand un document
+     * imprimé est vide). Garde l'adresse et la photo pour save_recipe.
+     */
+    fun readPage(c: Context, url: String): String {
+        val prev = last
+        val item = Item(prev?.from.orEmpty(), Kind.LINK, url = url)
+        val text = (page(c, item).firstOrNull()?.get("text") as? String).orEmpty()
+        last = Item(prev?.from.orEmpty(), Kind.LINK, url = url, imageUrl = item.imageUrl)
+        return text.take(20_000)
     }
 
     /** Page web : données de recette structurées (schema.org) si le site en a, sinon le texte de la page. */

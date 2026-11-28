@@ -359,6 +359,8 @@ object RobotPrinter {
             .s(0x45, "printer-more-info", "http://$ip:${ReceiverService.PORT}/")
             .i(0x23, "printer-state", 3)
             .s(0x44, "printer-state-reasons", "none")
+            .s(0x41, "printer-state-message", "Prête")
+            .s(0x42, "printer-dns-sd-name", name(c))
             .bool("printer-is-accepting-jobs", true)
             .i(0x21, "queued-job-count", 0)
             .i(0x21, "printer-up-time", up)

@@ -57,6 +57,11 @@ internal class Tools(private val c: Context) {
         "cooking_history" -> history((input["limit"] as? Number)?.toInt() ?: 20)
         "open_recipe" -> open(input.str("id").orEmpty())
         "save_recipe" -> saveRecipe(input)
+        "read_web_page" -> {
+            val url = input.str("url").orEmpty()
+            if (!url.startsWith("http")) mapOf("error" to "adresse invalide")
+            else try { mapOf("url" to url, "content" to Inbox.readPage(c, url)) } catch (e: Exception) { mapOf("error" to "page illisible : ${e.message}") }
+        }
         "open_screen" -> openScreen(input)
         "open_app" -> openApp(input.str("name").orEmpty())
         "list_apps" -> mapOf("apps" to launchable().map { it.first })
@@ -421,6 +426,9 @@ internal class Tools(private val c: Context) {
                 "favorite" to p("boolean", "ajouter aussi aux favoris"),
                 "open" to p("boolean", "ouvrir la recette à l'écran (par défaut oui)"),
             ), listOf("recipe")),
+            tool("read_web_page", "Lit le contenu d'une page web (recette en ligne) : données de recette structurées si le site en a, sinon le texte. " +
+                "À utiliser après la recherche web pour lire une recette trouvée, notamment quand un document imprimé reçu est vide.",
+                mapOf("url" to p("string", "adresse de la page")), listOf("url")),
             tool("search_recipes", "Cherche dans toutes les recettes du robot (Lidl et Thermomix FR et PL, Ania Gotuje, Kwestia Smaku, Mes recettes). Requête en mots-clés (plat, ingrédient, type) ; vide = recettes au hasard (avec favorites_only pour les favoris).", mapOf(
                 "query" to p("string", "mots-clés, ex. « poulet curry », « soupe », « dessert chocolat » ; en polonais pour les recettes PL"),
                 "max_minutes" to p("integer", "durée totale maximale"),
