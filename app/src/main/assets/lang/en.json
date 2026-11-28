@@ -698,5 +698,7 @@
   "Famille enregistrée": "Family saved",
   "Dernier envoi : %s (%s)": "Last message: %s (%s)",
   "Source : %s": "Source: %s",
-  "Enregistrer la famille": "Save family"
+  "Enregistrer la famille": "Save family",
+  "Sur n'importe quel téléphone (iPhone ou Android), sans appli : ouvrez la recette, Partager › Imprimer, choisissez l'imprimante « Robot cuisine ». Rien n'est imprimé : l'assistant reçoit la page et l'analyse.": "On any phone (iPhone or Android), no app needed: open the recipe, Share › Print, choose the “Robot cuisine” printer. Nothing is printed: the assistant receives the page and analyses it.",
+  "Le robot apparaît comme imprimante « Robot cuisine »": "The robot shows up as the “Robot cuisine” printer"
 }

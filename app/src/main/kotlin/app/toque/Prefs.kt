@@ -416,6 +416,13 @@ class Prefs(context: Context) {
             p.edit().putString("family", v).commit()
         }
 
+    /** Le robot se déclare comme imprimante sur le Wi-Fi (Partager › Imprimer depuis un téléphone). */
+    var printerEnabled: Boolean
+        get() = p.getBoolean("printerEnabled", true)
+        set(v) {
+            p.edit().putBoolean("printerEnabled", v).commit()
+        }
+
     /** Dernier expéditeur : « IP=prénom » (prénom vide si le téléphone est inconnu). */
     var lastSender: String
         get() = p.getString("lastSender", "") ?: ""

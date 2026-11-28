@@ -472,6 +472,14 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             Ui.lp(Ui.MATCH, Ui.u(58), t = 6))
         renderReceiver()
 
+        // Imprimante virtuelle : le moyen le plus simple, rien à installer sur les téléphones.
+        recv.addView(toggle(tr("Le robot apparaît comme imprimante « Robot cuisine »"), a.prefs.printerEnabled) { on ->
+            a.prefs.printerEnabled = on
+            if (on) app.toque.media.RobotPrinter.start(a) else app.toque.media.RobotPrinter.stop()
+        }, Ui.lp(t = 14))
+        recv.addView(Ui.text(c, tr("Sur n'importe quel téléphone (iPhone ou Android), sans appli : ouvrez la recette, Partager › Imprimer, choisissez l'imprimante « Robot cuisine ». Rien n'est imprimé : l'assistant reçoit la page et l'analyse."),
+            15f, Ui.TEXT2).apply { setLineSpacing(0f, 1.1f) }, Ui.lp(t = 6))
+
         // Page « Envoyer au robot » (tout téléphone, dont iPhone) et prénoms de la famille.
         recv.addView(Ui.text(c, tr("Envoyer une recette depuis n'importe quel téléphone (iPhone compris) : scannez ce code, la page explique aussi comment ajouter « Envoyer au robot » au bouton Partager de l'iPhone."),
             15f, Ui.TEXT2).apply { setLineSpacing(0f, 1.1f) }, Ui.lp(t = 14))

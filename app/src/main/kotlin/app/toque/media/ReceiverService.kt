@@ -76,6 +76,8 @@ class ReceiverService : Service() {
             }
         }, "toque-reception").start()
         announce()
+        // Le robot apparaît aussi comme imprimante : « Imprimer » depuis n'importe quel téléphone, sans appli.
+        if (prefs.printerEnabled) RobotPrinter.start(this)
         ToqueApp.of(this).log.write("réception", "en écoute sur le port $PORT")
     }
 
@@ -110,6 +112,7 @@ class ReceiverService : Service() {
         } catch (_: Exception) {
         }
         server = null
+        RobotPrinter.stop()
         pool.shutdownNow()
         super.onDestroy()
     }
