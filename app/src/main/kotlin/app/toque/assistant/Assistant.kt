@@ -157,28 +157,36 @@ object Assistant {
         val now = System.currentTimeMillis()
         if (now - lastAt > 15 * 60_000L) messages.clear()
         lastAt = now
+        repair()
+        val start = messages.size
         messages += mapOf("role" to "user", "content" to question)
         trim()
         val tools = Tools(c)
-        repeat(6) {
+        var budget = 16_000
+        try {
+        repeat(8) {
             val body = linkedMapOf<String, Any?>(
                 "model" to prefs.assistantModel,
-                "max_tokens" to 4096,
+                "max_tokens" to budget,
                 "system" to system(c, lang),
                 "tools" to Tools.DEFINITIONS + webSearch(prefs),
                 "messages" to messages,
             )
             val r = Net.post(c, "https://api.anthropic.com/v1/messages",
                 mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01"),
-                Json.write(body).toByteArray(Charsets.UTF_8), "application/json", 120_000)
-            if (r.code != 200) {
-                messages.removeAt(messages.size - 1)
-                throw IOException("Claude ${r.code} : ${apiError(r.text)}")
-            }
+                Json.write(body).toByteArray(Charsets.UTF_8), "application/json", 240_000)
+            if (r.code != 200) throw IOException("Claude ${r.code} : ${apiError(r.text)}")
             val res = Json.parse(r.text).obj()
             val content = res["content"].list()
-            messages += mapOf("role" to "assistant", "content" to content)
             val stop = res.str("stop_reason")
+            // Réponse coupée en plein appel d'outil (ex. une longue recette à enregistrer) : on ne garde pas
+            // cet appel incomplet (il casserait la conversation) et on recommence avec plus de place.
+            if (stop == "max_tokens" && content.any { it.obj().str("type") == "tool_use" }) {
+                if (budget >= 32_000) throw IOException("réponse trop longue")
+                budget = 32_000
+                return@repeat
+            }
+            messages += mapOf("role" to "assistant", "content" to content)
             // Recherche web longue côté serveur : on renvoie tel quel pour qu'il continue.
             if (stop == "pause_turn") return@repeat
             if (stop != "tool_use") {
@@ -196,7 +204,37 @@ object Assistant {
             }
             messages += mapOf("role" to "user", "content" to results)
         }
+        } catch (e: Exception) {
+            // Échec en cours d'échange : on revient à l'historique d'avant, toujours cohérent.
+            while (messages.size > start) messages.removeAt(messages.size - 1)
+            throw e
+        }
+        repair()
         return pick(lang, "Je n'ai pas réussi à terminer, peux-tu reformuler ?", "Nie udało mi się, możesz powtórzyć inaczej?")
+    }
+
+    /**
+     * Historique valide pour l'API : chaque appel d'outil (tool_use) doit être suivi de ses résultats.
+     * Sinon on coupe l'historique à cet endroit (sinon toutes les questions suivantes échouent).
+     */
+    private fun repair() {
+        var i = 0
+        while (i < messages.size) {
+            val m = messages[i]
+            val ids = if (m["role"] == "assistant") (m["content"] as? List<*>).orEmpty()
+                .mapNotNull { (it as? Map<*, *>)?.takeIf { b -> b["type"] == "tool_use" }?.get("id") as? String } else emptyList()
+            if (ids.isNotEmpty()) {
+                val next = messages.getOrNull(i + 1)
+                val got = (next?.get("content") as? List<*>).orEmpty()
+                    .mapNotNull { (it as? Map<*, *>)?.takeIf { b -> b["type"] == "tool_result" }?.get("tool_use_id") as? String }.toSet()
+                if (next?.get("role") != "user" || !got.containsAll(ids)) {
+                    while (messages.size > i) messages.removeAt(messages.size - 1)
+                    break
+                }
+            }
+            i++
+        }
+        while (messages.isNotEmpty() && !isQuestion(messages[0])) messages.removeAt(0)
     }
 
     /** Recherche web exécutée par Anthropic (météo, actualité, tout sujet récent). */
