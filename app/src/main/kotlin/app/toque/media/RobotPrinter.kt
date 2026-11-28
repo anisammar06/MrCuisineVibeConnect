@@ -12,14 +12,11 @@ import java.io.DataOutputStream
 import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
-import javax.jmdns.JmDNS
-import javax.jmdns.ServiceInfo
 
 /**
  * Le robot se déclare comme une IMPRIMANTE sur le Wi-Fi (IPP, annoncée en mDNS comme AirPrint
@@ -32,7 +29,7 @@ object RobotPrinter {
     private const val PATH = "/ipp/print"
 
     @Volatile private var server: ServerSocket? = null
-    @Volatile private var jmdns: JmDNS? = null
+    @Volatile private var mdns: Mdns? = null
     private var lock: WifiManager.MulticastLock? = null
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "toque-imprimante").apply { isDaemon = true } }
     private val jobIds = AtomicInteger(1)
@@ -59,12 +56,12 @@ object RobotPrinter {
                 pool.execute { serve(app, client) }
             }
         }, "toque-imprimante-ecoute").start()
-        // Annonce mDNS (avec le sous-type « _universal » exigé par les iPhone) dans un fil à part : JmDNS met quelques secondes.
+        // Annonce mDNS, avec les sous-types « _universal » (AirPrint, iPhone) et « _print » (IPP Everywhere, Android).
         Thread({
             try {
                 val wifi = app.getSystemService(Context.WIFI_SERVICE) as WifiManager
                 lock = wifi.createMulticastLock("toque-imprimante").apply { setReferenceCounted(false); acquire() }
-                val dns = JmDNS.create(InetAddress.getByName(ip), "robot-cuisine")
+
                 val txt = linkedMapOf(
                     "txtvers" to "1", "qtotal" to "1", "rp" to PATH.trimStart('/'),
                     "ty" to "Robot cuisine Toque", "product" to "(Robot cuisine Toque)", "note" to "Cuisine",
@@ -74,8 +71,7 @@ object RobotPrinter {
                     "printer-state" to "3", "printer-type" to "0x3006", "UUID" to uuid(app),
                     "TLS" to "", "adminurl" to "http://$ip:${ReceiverService.PORT}/",
                 ).filterValues { it.isNotEmpty() }
-                dns.registerService(ServiceInfo.create("_ipp._tcp.local.", name(app), "universal", PORT, 0, 0, txt))
-                jmdns = dns
+                mdns = Mdns(ip, "robot-cuisine", name(app), "_ipp._tcp", listOf("_universal", "_print"), PORT, txt).also { it.start() }
                 ToqueApp.of(app).log.write("imprimante", "« ${name(app)} » annoncée sur $ip:$PORT")
             } catch (e: Exception) {
                 ToqueApp.of(app).log.write("imprimante", "annonce impossible : $e")
@@ -85,8 +81,8 @@ object RobotPrinter {
 
     @Synchronized
     fun stop() {
-        try { jmdns?.unregisterAllServices(); jmdns?.close() } catch (_: Exception) {}
-        jmdns = null
+        try { mdns?.stop() } catch (_: Exception) {}
+        mdns = null
         try { lock?.release() } catch (_: Exception) {}
         lock = null
         try { server?.close() } catch (_: Exception) {}

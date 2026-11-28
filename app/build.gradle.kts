@@ -15,8 +15,8 @@ android {
         targetSdk = 28
         // Pour publier une mise à jour : augmenter les deux valeurs puis pousser sur GitHub
         // (la version est publiée automatiquement, voir .github/workflows/release.yml).
-        versionCode = 52
-        versionName = "0.24.1"
+        versionCode = 53
+        versionName = "0.24.2"
         // Le robot est un ARMv7 : inutile d'embarquer les bibliothèques natives des autres processeurs.
         ndk { abiFilters += "armeabi-v7a" }
     }
@@ -73,6 +73,4 @@ dependencies {
     // Reconnaissance vocale hors ligne (Vosk), modèles FR et PL téléchargés depuis les réglages.
     implementation("com.alphacephei:vosk-android:0.3.47@aar")
     implementation("net.java.dev.jna:jna:5.13.0@aar")
-    // Annonce mDNS de l'imprimante « Robot cuisine » (sous-type _universal exigé par AirPrint, absent de NsdManager sous Android 6). Version 3.4 : les 3.5 utilisent des API Java absentes d Android 6.
-    implementation("javax.jmdns:jmdns:3.4.1")
 }
