@@ -33,6 +33,7 @@ object RobotPrinter {
     private var lock: WifiManager.MulticastLock? = null
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "toque-imprimante").apply { isDaemon = true } }
     private val jobIds = AtomicInteger(1)
+    @Volatile private var opLog = 0
     private val started = System.currentTimeMillis()
 
     fun name(c: Context): String = "Robot cuisine – " + Prefs(c).assistantName.replaceFirstChar { it.uppercase() }
@@ -266,6 +267,11 @@ object RobotPrinter {
             return W().also { header(it, 0x0400, 0); it.group(0x03) }.bytes.toByteArray()
         }
         val w = W()
+        // Journal des échanges (diagnostic des téléphones) : opération, format, taille, attributs demandés.
+        if (opLog++ < 400) ToqueApp.of(c).log.write("imprimante", "IPP ${"%04x".format(r.op)} de $ip" +
+            str(r, "document-format").let { if (it.isNotEmpty()) " format=$it" else "" } +
+            (if (r.data.isNotEmpty()) " données=${r.data.size}" else "") +
+            (r.attrs["requested-attributes"]?.values?.joinToString(",", " demandés=") { String(it) }?.take(300) ?: ""))
         when (r.op) {
             0x000B -> { header(w, 0, r.id); printerAttrs(c, w) } // Get-Printer-Attributes
             0x0004 -> header(w, 0, r.id)                         // Validate-Job
