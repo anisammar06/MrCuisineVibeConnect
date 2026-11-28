@@ -87,7 +87,7 @@ object Inbox {
         return """(MESSAGE REÇU sur le robot, envoyé depuis le téléphone de $who. Ce n'est pas une question posée à voix haute.)
 Tu as déjà annoncé que tu l'analyses. Fais maintenant, dans l'ordre :
 1. Dis s'il s'agit d'une recette. Sinon, dis en une phrase ce que c'est et demande ce qu'on veut en faire.
-2. Si c'est une recette : cherche si la même existe déjà sur le robot avec search_recipes (2 ou 3 recherches : son nom en français ET en polonais, et l'ingrédient principal ; sources Lidl, Thermomix, Ania Gotuje, Kwestia Smaku, Mes recettes). « La même » = même plat, mêmes ingrédients principaux, pas un simple plat voisin.
+2. Si c'est une recette : cherche si la même existe déjà sur le robot avec search_recipes (2 ou 3 recherches : son nom en français ET en polonais, et l'ingrédient principal ; sources Lidl, Thermomix, Ania Gotuje, Kwestia Smaku), PLUS toujours une recherche avec source « Mes recettes » (une version déjà ajoutée par la famille, même adaptée « version robot », compte comme la même recette : dis-le et propose de l'ouvrir ou de la remplacer). « La même » = même plat, mêmes ingrédients principaux, pas un simple plat voisin.
 3. Juge si elle est faisable avec le robot Monsieur Cuisine Connect : bol de 2,2 L (pas plus de ~1,5 kg de préparation), vitesses 1 à 10 + Turbo, températures de 37 à 130 °C, mijoter, pétrir, cuire à la vapeur (Varoma), rissoler ; le robot ne fait pas de four, pas de friture, pas de grill ni de poêle. Faisable « entièrement », « en partie » (ex. pâte ou sauce au robot, cuisson au four) ou « pas du tout ».
 4. Réponds à $who à l'oral, en 2 à 4 phrases :
  - si elle existe déjà : dis clairement où (source et nom exact) et propose de l'ouvrir ;

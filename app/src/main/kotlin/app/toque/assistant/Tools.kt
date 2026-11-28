@@ -154,9 +154,18 @@ internal class Tools(private val c: Context) {
         try { Json.parse(v.trim()) } catch (_: Exception) { v } else v
 
     private fun saveRecipe(input: Map<String, Any?>): Any {
-        val m = LinkedHashMap(unwrap(input["recipe"]).obj())
-        for (k in listOf("ingredients", "steps", "tags")) if (m.containsKey(k)) m[k] = unwrap(m[k])
-        app.log.write("message", "save_recipe reçu : ${Json.write(input).length} car., ${m["ingredients"].list().size} groupes, ${m["steps"].list().size} étapes")
+        // La recette est normalement dans « recipe » ; parfois ses champs arrivent à la racine.
+        val nested = unwrap(input["recipe"]).obj()
+        val m = LinkedHashMap(if (nested.isNotEmpty()) nested else input.filterKeys { it !in setOf("favorite", "open", "replace") })
+        for (k in m.keys.toList()) m[k] = unwrap(m[k])
+        if (!m.containsKey("steps")) (m["instructions"] ?: m["etapes"])?.let { m["steps"] = it }
+        // Étapes en simple texte, ingrédients en liste à plat : on les met au format attendu.
+        m["steps"] = m["steps"].list().map { if (it is String) mapOf("text" to it) else it }
+        val ing = m["ingredients"].list()
+        if (ing.isNotEmpty() && ing.none { (it as? Map<*, *>)?.containsKey("items") == true })
+            m["ingredients"] = listOf(mapOf("group" to "", "items" to ing.map { if (it is String) it else it }))
+        app.log.write("message", "save_recipe reçu : ${Json.write(input).length} car., clés ${input.keys}/${m.keys.take(12)}, " +
+            "${m["ingredients"].list().size} groupes, ${m["steps"].list().size} étapes")
         val title = m.str("title")?.trim().orEmpty()
         if (title.isEmpty()) return mapOf("error" to "recette sans titre")
         val repo = app.perso
