@@ -149,8 +149,14 @@ internal class Tools(private val c: Context) {
      * Enregistre une recette reçue dans « Mes recettes ». Les réglages robot proposés sont vérifiés
      * avec les règles de sécurité de la machine : un réglage refusé est retiré et l'étape marquée « à vérifier ».
      */
+    /** Le modèle envoie parfois un objet ou une liste sous forme de texte JSON : on le relit. */
+    private fun unwrap(v: Any?): Any? = if (v is String && v.trim().let { it.startsWith("{") || it.startsWith("[") })
+        try { Json.parse(v.trim()) } catch (_: Exception) { v } else v
+
     private fun saveRecipe(input: Map<String, Any?>): Any {
-        val m = LinkedHashMap(input["recipe"].obj())
+        val m = LinkedHashMap(unwrap(input["recipe"]).obj())
+        for (k in listOf("ingredients", "steps", "tags")) if (m.containsKey(k)) m[k] = unwrap(m[k])
+        app.log.write("message", "save_recipe reçu : ${Json.write(input).length} car., ${m["ingredients"].list().size} groupes, ${m["steps"].list().size} étapes")
         val title = m.str("title")?.trim().orEmpty()
         if (title.isEmpty()) return mapOf("error" to "recette sans titre")
         val repo = app.perso
@@ -163,6 +169,9 @@ internal class Tools(private val c: Context) {
         if (m.str("author").isNullOrBlank() && item?.from?.isNotEmpty() == true) m["author"] = tr("Envoyée par %s", item.from)
         if (item?.url?.isNotEmpty() == true) m["notes"] = listOfNotNull(m.str("notes")?.takeIf { it.isNotBlank() }, tr("Source : %s", item.url)).joinToString("\n")
         val parsed = RecipeCodec.fromMap(m, RecipeSource.USER) ?: return mapOf("error" to "recette illisible")
+        // Recette incomplète (ingrédients ou étapes manquants) : on n'enregistre pas, l'assistant doit la renvoyer en entier.
+        if (parsed.allIngredients.isEmpty() || parsed.steps.size < 2)
+            return mapOf("error" to "recette incomplète (${parsed.allIngredients.size} ingrédients, ${parsed.steps.size} étapes) : renvoie save_recipe avec TOUS les ingrédients (groupes avec items) et TOUTES les étapes, dans des tableaux JSON (pas du texte)")
         var refused = 0
         val steps = parsed.steps.map { st ->
             val mc = st.machine
