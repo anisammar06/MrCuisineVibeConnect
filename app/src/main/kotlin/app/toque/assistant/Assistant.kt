@@ -161,6 +161,7 @@ object Assistant {
         val start = messages.size
         messages += mapOf("role" to "user", "content" to question)
         trim()
+        lighten()
         val tools = Tools(c)
         var budget = 16_000
         try {
@@ -217,6 +218,25 @@ object Assistant {
      * Historique valide pour l'API : chaque appel d'outil (tool_use) doit être suivi de ses résultats.
      * Sinon on coupe l'historique à cet endroit (sinon toutes les questions suivantes échouent).
      */
+    /**
+     * Mémoire : on ne garde les documents et photos reçus (base64, parfois plusieurs Mo) que dans le
+     * dernier message qui en contient ; les plus anciens sont remplacés par une mention.
+     */
+    private fun lighten() {
+        var seenHeavy = false
+        for (i in messages.indices.reversed()) {
+            val m = messages[i]
+            val content = m["content"] as? List<*> ?: continue
+            val heavy = content.any { (it as? Map<*, *>)?.get("type") in setOf("image", "document") }
+            if (!heavy) continue
+            if (!seenHeavy) { seenHeavy = true; continue }
+            messages[i] = mapOf("role" to m["role"], "content" to content.map { b ->
+                if ((b as? Map<*, *>)?.get("type") in setOf("image", "document"))
+                    mapOf("type" to "text", "text" to "[document ou photo reçu plus tôt, retiré pour la mémoire]") else b
+            })
+        }
+    }
+
     private fun repair() {
         var i = 0
         while (i < messages.size) {

@@ -108,6 +108,13 @@ N'enregistre rien et n'ouvre rien tant que la personne n'a pas dit oui. Quand el
         Kind.PDF -> {
             val f = i.file ?: throw IOException("fichier absent")
             if (f.length() > 20L * 1024 * 1024) throw IOException("PDF trop lourd (plus de 20 Mo)")
+            // Gros PDF (pages web imprimées pleines de photos) : on envoie les pages en images, bien plus légères
+            // (un PDF de 5 Mo dans la conversation fait déborder la mémoire du robot).
+            val pages = if (f.length() > 1_500_000) try { pdfPages(f, 1400, 10) } catch (_: Exception) { emptyList() } else emptyList()
+            if (pages.isNotEmpty()) return pages.map { b ->
+                linkedMapOf<String, Any?>("type" to "image", "source" to linkedMapOf(
+                    "type" to "base64", "media_type" to "image/jpeg", "data" to Base64.encodeToString(b, Base64.NO_WRAP)))
+            } + textBlock("Document « ${i.text} » (PDF de ${pdfCount(f)} page(s), ${pages.size} premières pages ci-dessus en images).")
             listOf(linkedMapOf("type" to "document", "source" to linkedMapOf(
                 "type" to "base64", "media_type" to "application/pdf",
                 "data" to Base64.encodeToString(f.readBytes(), Base64.NO_WRAP))))
@@ -221,6 +228,42 @@ N'enregistre rien et n'ouvre rien tant que la personne n'a pas dit oui. Quand el
             }
         }
         throw IOException("trop de redirections")
+    }
+
+    private fun renderer(f: File) =
+        android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY))
+
+    private fun pdfCount(f: File): Int = try {
+        val r = renderer(f)
+        try { r.pageCount } finally { r.close() }
+    } catch (_: Exception) { 0 }
+
+    /** Pages d'un PDF en JPEG (fond blanc), côté le plus long ≤ [max] px. */
+    fun pdfPages(f: File, max: Int, limit: Int): List<ByteArray> {
+        val out = ArrayList<ByteArray>()
+        val r = renderer(f)
+        try {
+            for (i in 0 until minOf(r.pageCount, limit)) {
+                val p = r.openPage(i)
+                try {
+                    val k = max.toFloat() / maxOf(p.width, p.height)
+                    val w = (p.width * k).toInt().coerceAtLeast(1)
+                    val h = (p.height * k).toInt().coerceAtLeast(1)
+                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    p.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    val o = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 80, o)
+                    bmp.recycle()
+                    out += o.toByteArray()
+                } finally {
+                    p.close()
+                }
+            }
+        } finally {
+            r.close()
+        }
+        return out
     }
 
     /** Photo réduite (côté le plus long ≤ [max] px) en JPEG. */
