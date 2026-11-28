@@ -219,6 +219,16 @@ class ReceiverService : Service() {
         when (r.path) {
             "/check" -> reply(out, 200, linkedMapOf("ok" to true, "message" to "Robot appairé"))
             "/recu" -> received(r, out)
+            // Question écrite à l'assistant (comme si on lui parlait) : tests et saisie depuis un PC.
+            "/assistant/dire" -> {
+                val len = (r.headers["content-length"]?.toIntOrNull() ?: 0).coerceAtMost(8000)
+                val text = String(readFully(r.body, len), Charsets.UTF_8).trim()
+                if (text.isEmpty() || !app.toque.assistant.Inbox.available(this)) reply(out, 400, linkedMapOf("ok" to false, "message" to "Assistant indisponible ou texte vide"))
+                else {
+                    app.toque.assistant.Assistant.askText(this, text, prefs.voiceLang)
+                    reply(out, 200, linkedMapOf("ok" to true, "message" to "Transmis à l'assistant"))
+                }
+            }
             "/link" -> {
                 val len = r.headers["content-length"]?.toLongOrNull() ?: 0L
                 if (len <= 0 || len > 64 * 1024) {
