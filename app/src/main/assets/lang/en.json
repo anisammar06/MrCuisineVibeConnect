@@ -688,5 +688,15 @@
   "Ania %d · Kwestia %d": "Ania %d · Kwestia %d",
   "Lidl · %d FR · %d PL": "Lidl · %d FR · %d PL",
   "Téléchargement… Ania %d · Kwestia %d": "Downloading… Ania %d · Kwestia %d",
-  "Téléchargement…": "Downloading…"
+  "Téléchargement…": "Downloading…",
+  "Aucune recette ajoutée pour l'instant.\nPartagez une recette depuis un téléphone (bouton Partager › Gotuj z Kasią) : l'assistant l'analyse et vous propose de l'ajouter ici.": "No recipe added yet.\nShare a recipe from a phone (Share › Gotuj z Kasią): the assistant analyses it and offers to add it here.",
+  "Famille : un prénom par ligne, suivi des adresses IP Wi-Fi de son téléphone (prénom=IP,IP). L'assistant dit ainsi qui a envoyé le message.": "Family: one first name per line, followed by the Wi-Fi IP addresses of their phone (name=IP,IP). The assistant then says who sent the message.",
+  "Envoyer une recette depuis n'importe quel téléphone (iPhone compris) : scannez ce code, la page explique aussi comment ajouter « Envoyer au robot » au bouton Partager de l'iPhone.": "Send a recipe from any phone (iPhone included): scan this code; the page also explains how to add “Send to the robot” to the iPhone Share button.",
+  "téléphone inconnu": "unknown phone",
+  "Mes recettes": "My recipes",
+  "Envoyée par %s": "Sent by %s",
+  "Famille enregistrée": "Family saved",
+  "Dernier envoi : %s (%s)": "Last message: %s (%s)",
+  "Source : %s": "Source: %s",
+  "Enregistrer la famille": "Save family"
 }

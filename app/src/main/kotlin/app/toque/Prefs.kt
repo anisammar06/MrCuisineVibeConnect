@@ -406,6 +406,29 @@ class Prefs(context: Context) {
             p.edit().putString("spotifyClientSecret", v).commit()
         }
 
+    /**
+     * Téléphones de la famille, pour que l'assistant sache qui envoie un message :
+     * une ligne « prénom=adresse IP[,adresse IP…] » par personne.
+     */
+    var family: String
+        get() = p.getString("family", "Anis=192.168.0.93\nKasia=192.168.0.91,192.168.0.95\nPola=192.168.0.119") ?: ""
+        set(v) {
+            p.edit().putString("family", v).commit()
+        }
+
+    /** Dernier expéditeur : « IP=prénom » (prénom vide si le téléphone est inconnu). */
+    var lastSender: String
+        get() = p.getString("lastSender", "") ?: ""
+        set(v) {
+            p.edit().putString("lastSender", v).commit()
+        }
+
+    /** Prénom associé à une adresse IP du Wi-Fi (vide si inconnue). */
+    fun familyName(ip: String): String = family.lines().firstNotNullOfOrNull { l ->
+        val name = l.substringBefore('=').trim()
+        if (name.isNotEmpty() && l.substringAfter('=', "").split(',', ' ', ';').any { it.trim() == ip }) name else null
+    }.orEmpty()
+
     /** Recettes polonaises du web : site affiché, synchronisation de nuit. */
     var webSite: String
         get() = p.getString("webSite", "ania") ?: "ania"

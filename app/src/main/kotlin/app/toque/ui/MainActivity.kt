@@ -106,6 +106,7 @@ class MainActivity : Activity() {
         app.tmPl.load()
         app.webAnia.load()
         app.webKwestia.load()
+        app.perso.load()
         // Après la mise à jour qui range les recettes Cookidoo par langue : resynchro automatique.
         if (prefs.cookidooSchema < 2 && CookidooClient(this).loggedIn) {
             Thread { CookidooSync.run(applicationContext) }.start()

@@ -166,7 +166,8 @@ class RecipesScreen(
     private fun buildLang() {
         langBox.removeAllViews()
         val current = lang
-        val tabs = if (web) listOf("ania" to "Ania Gotuje", "kwestia" to "Kwestia Smaku") else listOf("fr" to "FR", "pl" to "PL")
+        val tabs = if (web) listOf("ania" to "Ania Gotuje", "kwestia" to "Kwestia Smaku") else if (thermomix) listOf("fr" to "FR", "pl" to "PL")
+            else listOf("fr" to "FR", "pl" to "PL", "perso" to tr("Mes recettes"))
         for ((code, label) in tabs) {
             langBox.addView(Ui.toggleChip(c, label, current == code) { switchLang(code) }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 6))
         }
@@ -224,6 +225,8 @@ class RecipesScreen(
             none && thermomix && !CookidooClient(c).loggedIn ->
                 tr("Connectez votre compte Cookidoo : Réglages › Recettes Thermomix.\nLes recettes de vos listes Cookidoo arrivent en premier.")
             none && thermomix -> tr("Les recettes Thermomix arrivent à la prochaine synchronisation.\nTouchez « Cookidoo » pour en chercher et en importer tout de suite.")
+            none && !thermomix && !web && a.prefs.recipeLang == "perso" ->
+                tr("Aucune recette ajoutée pour l'instant.\nPartagez une recette depuis un téléphone (bouton Partager › Gotuj z Kasią) : l'assistant l'analyse et vous propose de l'ajouter ici.")
             none && a.prefs.recipeLang == "pl" && !a.prefs.syncPolish ->
                 tr("Le catalogue polonais n'est pas activé.\nRéglages › Recettes Lidl › Recettes en polonais aussi, puis Synchroniser.")
             none && a.prefs.recipeLang == "pl" ->

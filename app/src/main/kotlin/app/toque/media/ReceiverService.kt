@@ -116,7 +116,9 @@ class ReceiverService : Service() {
 
     // ------------------------------------------------------------------ HTTP minimal
 
-    private class Request(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: InputStream)
+    private class Request(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: InputStream) {
+        var ip: String = ""
+    }
 
     private fun serve(s: Socket) {
         try {
@@ -124,6 +126,7 @@ class ReceiverService : Service() {
             val input = BufferedInputStream(s.getInputStream())
             val out = s.getOutputStream()
             val req = read(input) ?: return
+            req.ip = (s.inetAddress?.hostAddress ?: "").removePrefix("::ffff:")
             handle(req, out)
         } catch (e: Exception) {
             ToqueApp.of(this).log.write("réception", "erreur : $e")
@@ -201,12 +204,18 @@ class ReceiverService : Service() {
             assistantKeys(r, out)
             return
         }
+        if (r.path == "/envoyer") {
+            if (r.query["k"] != prefs.receiverCode) raw(out, 403, "text/plain; charset=utf-8", "Code incorrect : rescannez le code QR du robot (Réglages › Envoyer au robot).")
+            else raw(out, 200, "text/html; charset=utf-8", SEND_PAGE.replace("@CODE@", prefs.receiverCode).replace("@HOST@", Received.localIp() + ":" + PORT).replace("@NAMES@", familyOptions()))
+            return
+        }
         if (r.headers["x-code"] != prefs.receiverCode) {
             reply(out, 401, linkedMapOf("ok" to false, "message" to "Code d'appairage incorrect"))
             return
         }
         when (r.path) {
             "/check" -> reply(out, 200, linkedMapOf("ok" to true, "message" to "Robot appairé"))
+            "/recu" -> received(r, out)
             "/link" -> {
                 val len = r.headers["content-length"]?.toLongOrNull() ?: 0L
                 if (len <= 0 || len > 64 * 1024) {
@@ -215,6 +224,14 @@ class ReceiverService : Service() {
                 }
                 val text = String(readFully(r.body, len.toInt()), Charsets.UTF_8)
                 val url = Links.firstUrl(text)
+                if (app.toque.assistant.Inbox.available(this) && (url != null || text.trim().length >= 20)) {
+                    // Lien ou texte (souvent une recette) : l'assistant l'annonce et l'analyse.
+                    val from = app.toque.assistant.Inbox.sender(this, r.headers["x-from"], r.ip)
+                    app.toque.assistant.Inbox.receive(this, app.toque.assistant.Inbox.Item(from,
+                        if (url != null) app.toque.assistant.Inbox.Kind.LINK else app.toque.assistant.Inbox.Kind.TEXT, text = text, url = url.orEmpty()))
+                    reply(out, 200, linkedMapOf("ok" to true, "message" to "Reçu : l'assistant du robot l'analyse"))
+                    return
+                }
                 if (url == null) {
                     reply(out, 400, linkedMapOf("ok" to false, "message" to "Aucun lien trouvé"))
                     return
@@ -246,12 +263,85 @@ class ReceiverService : Service() {
                 }
                 Received.trim(this, prefs.receivedMaxMb)
                 ToqueApp.of(this).log.write("réception", "${target.name} (${Received.size(len)})")
-                main.post { MiniPlayer.play(this, target.absolutePath, Received.kindOf(target.name, mime), target.name) }
-                reply(out, 200, linkedMapOf("ok" to true, "message" to "Affiché sur le robot"))
+                val isPdf = mime == "application/pdf" || target.name.endsWith(".pdf", true)
+                val kind = Received.kindOf(target.name, mime)
+                val inbox = app.toque.assistant.Inbox.available(this)
+                if (!isPdf) main.post { MiniPlayer.play(this, target.absolutePath, kind, target.name) }
+                if (inbox && (isPdf || kind == Received.Kind.IMAGE)) {
+                    // PDF ou photo : peut-être une recette, l'assistant l'analyse.
+                    val from = app.toque.assistant.Inbox.sender(this, r.headers["x-from"], r.ip)
+                    app.toque.assistant.Inbox.receive(this, app.toque.assistant.Inbox.Item(from,
+                        if (isPdf) app.toque.assistant.Inbox.Kind.PDF else app.toque.assistant.Inbox.Kind.IMAGE, file = target, mime = mime))
+                    reply(out, 200, linkedMapOf("ok" to true, "message" to "Reçu : l'assistant du robot l'analyse"))
+                    return
+                }
+                reply(out, 200, linkedMapOf("ok" to true, "message" to if (isPdf) "PDF enregistré sur le robot" else "Affiché sur le robot"))
             }
             else -> reply(out, 404, linkedMapOf("ok" to false, "message" to "Inconnu"))
         }
     }
+
+    // ------------------------------------------------------------------ message d'un téléphone (page web, raccourci iPhone)
+
+    /**
+     * Point d'entrée unique pour tout ce qu'on partage (page « Envoyer au robot », raccourci iPhone) :
+     * le type est reconnu au contenu — PDF, photo JPEG/PNG, sinon texte ou lien.
+     */
+    private fun received(r: Request, out: OutputStream) {
+        val len = r.headers["content-length"]?.toLongOrNull() ?: -1L
+        if (len <= 0 || len > 30L * 1024 * 1024) {
+            reply(out, 400, linkedMapOf("ok" to false, "message" to if (len <= 0) "Rien reçu" else "Fichier trop lourd (30 Mo au plus)"))
+            return
+        }
+        val data = readFully(r.body, len.toInt())
+        val inbox = app.toque.assistant.Inbox
+        val from = inbox.sender(this, r.headers["x-from"] ?: r.query["de"], r.ip)
+        fun starts(vararg b: Int) = data.size >= b.size && b.indices.all { (data[it].toInt() and 0xFF) == b[it] }
+        val ext = when {
+            starts(0x25, 0x50, 0x44, 0x46) -> "pdf"
+            starts(0xFF, 0xD8, 0xFF) -> "jpg"
+            starts(0x89, 0x50, 0x4E, 0x47) -> "png"
+            data.size > 12 && String(data, 4, 8, Charsets.US_ASCII).let { it.startsWith("ftyphei") || it.startsWith("ftypmif") } -> "heic"
+            else -> ""
+        }
+        if (ext == "heic") {
+            reply(out, 415, linkedMapOf("ok" to false, "message" to "Photo HEIC : ajoutez l'action « Convertir l'image » (JPEG) au raccourci"))
+            return
+        }
+        if (ext.isEmpty()) {
+            val text = String(data, Charsets.UTF_8).trim()
+            val url = Links.firstUrl(text)
+            if (text.isEmpty()) {
+                reply(out, 400, linkedMapOf("ok" to false, "message" to "Rien reçu"))
+                return
+            }
+            if (!inbox.available(this)) {
+                if (url == null) { reply(out, 400, linkedMapOf("ok" to false, "message" to "Activez l'assistant du robot pour analyser un texte")); return }
+                Links.prepare(this)
+                main.post { Links.open(this, url) }
+                reply(out, 200, linkedMapOf("ok" to true, "message" to "Lien ouvert sur le robot"))
+                return
+            }
+            inbox.receive(this, app.toque.assistant.Inbox.Item(from,
+                if (url != null) app.toque.assistant.Inbox.Kind.LINK else app.toque.assistant.Inbox.Kind.TEXT, text = text, url = url.orEmpty()))
+            reply(out, 200, linkedMapOf("ok" to true, "message" to "Reçu : l'assistant du robot l'analyse"))
+            return
+        }
+        val target = Received.target(this, (r.query["name"]?.substringBeforeLast('.')?.ifEmpty { null } ?: "recu-" + System.currentTimeMillis() / 1000) + "." + ext)
+        target.writeBytes(data)
+        Received.trim(this, prefs.receivedMaxMb)
+        ToqueApp.of(this).log.write("réception", "${target.name} (${Received.size(len)})")
+        if (ext != "pdf") main.post { MiniPlayer.play(this, target.absolutePath, Received.Kind.IMAGE, target.name) }
+        if (inbox.available(this)) {
+            inbox.receive(this, app.toque.assistant.Inbox.Item(from,
+                if (ext == "pdf") app.toque.assistant.Inbox.Kind.PDF else app.toque.assistant.Inbox.Kind.IMAGE, file = target,
+                mime = if (ext == "pdf") "application/pdf" else "image/$ext"))
+            reply(out, 200, linkedMapOf("ok" to true, "message" to "Reçu : l'assistant du robot l'analyse"))
+        } else reply(out, 200, linkedMapOf("ok" to true, "message" to if (ext == "pdf") "PDF enregistré sur le robot" else "Affiché sur le robot"))
+    }
+
+    private fun familyOptions(): String = prefs.family.lines().map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }
+        .joinToString("") { "<option>" + it.replace("<", "") + "</option>" }
 
     // ------------------------------------------------------------------ liste de courses (téléphone)
 
@@ -366,6 +456,51 @@ class ReceiverService : Service() {
         const val PORT = 8770
         const val NAME = "Gotuj z Kasią"
         const val SERVICE_TYPE = "_gotuj._tcp."
+
+        /** Page « Envoyer au robot » (tout téléphone, dont iPhone) et mode d'emploi du raccourci iPhone. */
+        private val SEND_PAGE = """<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Envoyer au robot</title>
+<style>
+body{font:17px system-ui,sans-serif;margin:0;padding:18px;background:#181410;color:#f3ece4}
+h1{font-size:22px;margin:0 0 6px}h2{font-size:18px;margin:26px 0 8px}p,li{color:#bfb3a5;line-height:1.45}
+textarea,select{width:100%;box-sizing:border-box;font:16px system-ui;padding:12px;border-radius:12px;border:1px solid #4a4038;background:#231d18;color:#f3ece4}
+textarea{height:110px}
+button,label.btn{display:block;width:100%;box-sizing:border-box;margin:10px 0;padding:14px;border:0;border-radius:14px;background:#ff8a3d;color:#1a120b;font:600 17px system-ui;text-align:center}
+label.btn{background:#3a302a;color:#f3ece4}
+#msg{margin-top:12px;font-weight:600}code{background:#2b241e;padding:2px 6px;border-radius:6px;color:#ffcf9e;word-break:break-all}
+ol{padding-left:20px}
+</style></head><body>
+<h1>Envoyer au robot</h1>
+<p>Une recette trouvée sur internet ? Collez le lien ou le texte, ou choisissez une photo ou un PDF. L'assistant du robot l'annonce, l'analyse et vous propose de l'ouvrir ou de l'ajouter.</p>
+<select id="who"><option value="">Qui envoie ?</option>@NAMES@</select>
+<textarea id="t" placeholder="Lien ou texte de la recette"></textarea>
+<button onclick="sendText()">Envoyer le lien ou le texte</button>
+<label class="btn">Choisir une photo ou un PDF<input id="f" type="file" accept="image/jpeg,image/png,application/pdf" hidden onchange="sendFile()"></label>
+<div id="msg"></div>
+<h2>iPhone : « Envoyer au robot » dans le bouton Partager</h2>
+<p>Deux raccourcis à créer une fois dans l'app <b>Raccourcis</b> (touchez <b>+</b>) :</p>
+<ol>
+<li><b>Envoyer au robot</b> (liens, textes, PDF) : touchez <b>ⓘ</b>, activez <b>Afficher dans la feuille de partage</b>, types <b>URL, Texte, PDF</b>.
+Ajoutez l'action <b>Obtenir le contenu de l'URL</b> : adresse <code>http://@HOST@/recu</code>, méthode <b>POST</b>, en-têtes <code>X-Code</code> = <code>@CODE@</code> et <code>X-From</code> = votre prénom, corps de la requête <b>Fichier</b> = <b>Entrée du raccourci</b>.
+Ajoutez enfin <b>Afficher la notification</b> avec le <b>Contenu de l'URL</b> (la réponse du robot).</li>
+<li><b>Photo au robot</b> (captures d'écran, photos de livre) : mêmes réglages avec le type <b>Images</b>, et juste avant <b>Obtenir le contenu de l'URL</b>, l'action <b>Convertir l'image</b> en <b>JPEG</b> (le robot ne lit pas le format HEIC de l'iPhone) ; corps de la requête = <b>Image convertie</b>.</li>
+</ol>
+<p>Ensuite, dans Safari, Photos ou Fichiers : <b>Partager › Envoyer au robot</b> (ou <b>Photo au robot</b>). L'iPhone doit être sur le Wi-Fi de la maison.</p>
+<script>
+var K="@CODE@";var who=document.getElementById('who');var msg=document.getElementById('msg');
+try{who.value=localStorage.getItem('robot-who')||''}catch(e){}
+who.onchange=function(){try{localStorage.setItem('robot-who',who.value)}catch(e){}};
+function post(body,type,name){
+ msg.textContent='Envoi…';
+ var h={'X-Code':K,'Content-Type':type};if(who.value)h['X-From']=encodeURIComponent(who.value);
+ fetch('/recu'+(name?'?name='+encodeURIComponent(name):''),{method:'POST',headers:h,body:body})
+ .then(function(r){return r.json()}).then(function(j){msg.textContent=j.message||'Envoyé'})
+ .catch(function(){msg.textContent='Robot injoignable : êtes-vous sur le Wi-Fi de la maison ?'});
+}
+function sendText(){var t=document.getElementById('t').value.trim();if(t)post(t,'text/plain; charset=utf-8');}
+function sendFile(){var f=document.getElementById('f').files[0];if(f)post(f,f.type||'application/octet-stream',f.name);}
+</script></body></html>"""
 
         private val ASSISTANT_PAGE = """<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

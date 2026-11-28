@@ -75,6 +75,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
     private var unsubTm: (() -> Unit)? = null
     private var unsubWeb: (() -> Unit)? = null
     private lateinit var recvText: TextView
+    private lateinit var sendQr: android.widget.ImageView
     private var unsubProgress: (() -> Unit)? = null
     private lateinit var bowlText: TextView
     private lateinit var linkText: TextView
@@ -471,6 +472,33 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             Ui.lp(Ui.MATCH, Ui.u(58), t = 6))
         renderReceiver()
 
+        // Page « Envoyer au robot » (tout téléphone, dont iPhone) et prénoms de la famille.
+        recv.addView(Ui.text(c, tr("Envoyer une recette depuis n'importe quel téléphone (iPhone compris) : scannez ce code, la page explique aussi comment ajouter « Envoyer au robot » au bouton Partager de l'iPhone."),
+            15f, Ui.TEXT2).apply { setLineSpacing(0f, 1.1f) }, Ui.lp(t = 14))
+        sendQr = android.widget.ImageView(c)
+        recv.addView(sendQr, Ui.lp(Ui.u(150), Ui.u(150), t = 8))
+        recv.addView(Ui.text(c, tr("Famille : un prénom par ligne, suivi des adresses IP Wi-Fi de son téléphone (prénom=IP,IP). L'assistant dit ainsi qui a envoyé le message."),
+            15f, Ui.TEXT2).apply { setLineSpacing(0f, 1.1f) }, Ui.lp(t = 14))
+        val fam = EditText(c).apply {
+            setText(a.prefs.family)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.uf(18f))
+            setTextColor(Ui.TEXT)
+            setHintTextColor(Ui.TEXT3)
+            hint = "Anis=192.168.0.93"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            minLines = 3
+            gravity = android.view.Gravity.TOP
+            background = Ui.round(Ui.SURFACE2, 16f, Ui.STROKE, 1f)
+            setPadding(Ui.u(14), Ui.u(10), Ui.u(14), Ui.u(10))
+        }
+        recv.addView(fam, Ui.lp(t = 6))
+        recv.addView(Ui.button(c, tr("Enregistrer la famille"), Ui.Style.SECONDARY, null, height = 52) {
+            a.prefs.family = fam.text.toString().lines().map { it.trim() }.filter { it.contains('=') }.joinToString("\n")
+            fam.setText(a.prefs.family)
+            a.toast(tr("Famille enregistrée"), Ui.OK)
+        }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 8))
+        renderReceiver()
+
         // ---- Mises à jour
         val updates = section(left, tr("Mises à jour"), Icon.Kind.INFO)
         updText = Ui.text(c, "", 16f, Ui.TEXT2).apply { setLineSpacing(0f, 1.15f) }
@@ -820,7 +848,14 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         val ip = Received.localIp()
         recvText.text = if (!a.prefs.receiverEnabled) tr("Réception désactivée.")
         else tr("Code d'appairage : %s", a.prefs.receiverCode) + "\n" +
-            tr("Adresse du robot : %s", if (ip.isEmpty()) tr("pas de Wi-Fi") else "$ip:${ReceiverService.PORT}")
+            tr("Adresse du robot : %s", if (ip.isEmpty()) tr("pas de Wi-Fi") else "$ip:${ReceiverService.PORT}") +
+            a.prefs.lastSender.let { ls ->
+                if (ls.isEmpty()) "" else "\n" + tr("Dernier envoi : %s (%s)", ls.substringBefore('='), ls.substringAfter('=').ifEmpty { tr("téléphone inconnu") })
+            }
+        if (::sendQr.isInitialized) {
+            if (ip.isEmpty() || !a.prefs.receiverEnabled) sendQr.setImageDrawable(null)
+            else sendQr.setImageBitmap(ShoppingScreen.qrBitmap("http://$ip:${ReceiverService.PORT}/envoyer?k=${a.prefs.receiverCode}", Ui.u(150)))
+        }
     }
 
     private fun refreshSync() {

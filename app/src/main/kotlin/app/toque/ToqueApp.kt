@@ -25,7 +25,14 @@ class ToqueApp : Application() {
     /** Catalogue dans la langue choisie sur l'écran Recettes (bouton FR | PL). */
     val recipes: RecipeRepo get() = repo(prefs.recipeLang)
 
-    fun repo(lang: String): RecipeRepo = if (lang == "pl") recipesPl else recipesFr
+    fun repo(lang: String): RecipeRepo = when (lang) {
+        "pl" -> recipesPl
+        "perso" -> perso
+        else -> recipesFr
+    }
+
+    /** Recettes ajoutées par la famille (envoyées depuis un téléphone et enregistrées par l'assistant). */
+    val perso: RecipeRepo by lazy { RecipeRepo(this, "perso") }
 
     /** Recettes Thermomix (Cookidoo) converties, en français et en polonais. */
     val tmFr: RecipeRepo by lazy { RecipeRepo(this, "tm-fr") }
@@ -43,7 +50,7 @@ class ToqueApp : Application() {
     val thermomix: RecipeRepo get() = tm(prefs.tmLang)
 
     /** Catalogue qui contient une recette (pour reprendre une cuisson guidée). */
-    fun repoOf(id: String): RecipeRepo = listOf(recipesFr, recipesPl, tmFr, tmPl, webAnia, webKwestia).firstOrNull { it.get(id) != null } ?: recipes
+    fun repoOf(id: String): RecipeRepo = listOf(recipesFr, recipesPl, perso, tmFr, tmPl, webAnia, webKwestia).firstOrNull { it.get(id) != null } ?: recipes
 
     /** Langues à synchroniser depuis monsieur-cuisine.com. */
     fun syncLangs(): List<String> = if (prefs.syncPolish) listOf("fr", "pl") else listOf("fr")

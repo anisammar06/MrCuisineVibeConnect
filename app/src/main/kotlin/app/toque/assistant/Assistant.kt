@@ -68,6 +68,12 @@ object Assistant {
         }
     }
 
+    /** Message reçu d'un téléphone (lien, texte, PDF, photo) : analyse puis réponse à voix haute. */
+    fun inbox(c: Context, lang: String, title: String, blocks: List<Map<String, Any?>>) {
+        val app = c.applicationContext
+        exec.execute { run(app, lang, shownQuestion = title, content = blocks) { title } }
+    }
+
     /** Commentaire spontané (consigne pour Claude, non affichée comme une question). */
     fun remark(c: Context, instruction: String) {
         val app = c.applicationContext
@@ -75,7 +81,10 @@ object Assistant {
         exec.execute { if (!busy) run(app, Prefs(app).voiceLang, spontaneous = true) { "(Commentaire spontané, n'utilise aucun outil et n'agis sur rien : $instruction)" } }
     }
 
-    private fun run(c: Context, lang: String, offline: () -> Boolean = { false }, spontaneous: Boolean = false, question: () -> String) {
+    private fun run(
+        c: Context, lang: String, offline: () -> Boolean = { false }, spontaneous: Boolean = false,
+        shownQuestion: String? = null, content: List<Map<String, Any?>>? = null, question: () -> String,
+    ) {
         busy = true
         interrupted = false
         ScreenPower.wake(c, 20_000)
@@ -89,9 +98,9 @@ object Assistant {
                 Bubble.hideLater(4000)
                 return
             }
-            val shown = if (spontaneous) "" else q
+            val shown = shownQuestion ?: if (spontaneous) "" else q
             if (!spontaneous) Bubble.show(c, shown, pick(lang, "Je réfléchis…", "Myślę…"))
-            val answer = converse(c, q, lang).ifBlank { if (spontaneous) return else pick(lang, "D'accord.", "Dobrze.") }
+            val answer = converse(c, content ?: q, lang).ifBlank { if (spontaneous) return else pick(lang, "D'accord.", "Dobrze.") }
             Bubble.show(c, shown, answer)
             ToqueApp.of(c).log.write("assistant", "« $q » → « ${answer.take(200)} »")
             speak(c, answer)
@@ -141,7 +150,7 @@ object Assistant {
 
     // ------------------------------------------------------------------ conversation (Claude)
 
-    private fun converse(c: Context, question: String, lang: String): String {
+    private fun converse(c: Context, question: Any, lang: String): String {
         val prefs = Prefs(c)
         val key = prefs.anthropicKey
         if (key.isBlank()) throw IOException("clé Anthropic manquante")
@@ -154,14 +163,14 @@ object Assistant {
         repeat(6) {
             val body = linkedMapOf<String, Any?>(
                 "model" to prefs.assistantModel,
-                "max_tokens" to 1500,
+                "max_tokens" to 4096,
                 "system" to system(c, lang),
                 "tools" to Tools.DEFINITIONS + webSearch(prefs),
                 "messages" to messages,
             )
             val r = Net.post(c, "https://api.anthropic.com/v1/messages",
                 mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01"),
-                Json.write(body).toByteArray(Charsets.UTF_8), "application/json", 60_000)
+                Json.write(body).toByteArray(Charsets.UTF_8), "application/json", 120_000)
             if (r.code != 200) {
                 messages.removeAt(messages.size - 1)
                 throw IOException("Claude ${r.code} : ${apiError(r.text)}")
@@ -201,8 +210,15 @@ object Assistant {
     private fun trim() {
         while (messages.size > 24) {
             messages.removeAt(0)
-            while (messages.isNotEmpty() && !(messages[0]["role"] == "user" && messages[0]["content"] is String)) messages.removeAt(0)
+            while (messages.isNotEmpty() && !isQuestion(messages[0])) messages.removeAt(0)
         }
+    }
+
+    /** Début d'un échange : question (texte) ou message reçu (blocs), mais pas un résultat d'outil. */
+    private fun isQuestion(m: Map<String, Any?>): Boolean {
+        if (m["role"] != "user") return false
+        val content = m["content"]
+        return content is String || (content is List<*> && content.none { (it as? Map<*, *>)?.get("type") == "tool_result" })
     }
 
     private fun system(c: Context, lang: String): String {
@@ -237,6 +253,7 @@ Pour la cuisine, utilise les outils des recettes du robot (Lidl et Thermomix, fr
 SÉCURITÉ : tu ne peux jamais démarrer le moteur, chauffer ou lancer une étape ; c'est la personne qui appuie sur Démarrer à l'écran. Tu peux seulement mettre en pause ou arrêter.
 Si tu poses une question, la personne peut répondre directement sans redire ton prénom.
 Tu cuisines AVEC la personne, comme si tu étais à côté d'elle : quand une recette est affichée ou en cours, tu la connais (détail ci-dessous). Explique les étapes, les gestes, les termes, les substitutions d'ingrédients et l'adaptation des quantités. Si quelque chose ne se passe pas comme prévu (trop liquide, ça accroche, pâte qui ne lève pas, ingrédient manquant…), pose au besoin une question courte, appuie-toi d'abord sur la recette puis cherche sur le web, et donne une solution concrète et immédiate. Tu peux passer à l'étape suivante ou précédente avec cook_step.
+La famille peut aussi envoyer au robot, depuis son téléphone, une recette trouvée sur internet (lien, texte, PDF, photo) : tu l'analyses, tu cherches si elle existe déjà, tu dis si le robot peut la faire, et avec l'accord de la personne tu l'enregistres dans « Mes recettes » avec save_recipe.
 Tu peux ouvrir n'importe quel écran de l'appli avec open_screen (liste de courses, minuteurs, recettes, balance, Spotify, réglages…) et d'autres applications du robot avec open_app. Quand on te demande d'ouvrir ou d'afficher quelque chose, fais-le avec ces outils, puis confirme brièvement.
 Contexte : nous sommes le $day. Écran affiché : ${screen.ifEmpty { "accueil" }}. Robot : $machine. Minuteurs en cours : ${timers.ifEmpty { "aucun" }}.$recipeCtx"""
     }

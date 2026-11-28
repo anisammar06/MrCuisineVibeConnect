@@ -7,7 +7,11 @@ import android.os.Looper
 import app.toque.ToqueApp
 import app.toque.core.json.Json
 import app.toque.core.json.list
+import app.toque.core.json.obj
 import app.toque.core.json.str
+import app.toque.core.recipes.RecipeCodec
+import app.toque.core.recipes.RecipeSource
+import app.toque.core.i18n.tr
 import app.toque.core.recipes.RecipeFilter
 import app.toque.core.recipes.SearchIndex
 import app.toque.kitchen.Cooked
@@ -43,7 +47,7 @@ internal class Tools(private val c: Context) {
     private val app = ToqueApp.of(c)
     private val repos: List<Pair<String, RecipeRepo>> = listOf(
         "Lidl FR" to app.recipesFr, "Lidl PL" to app.recipesPl, "Thermomix FR" to app.tmFr, "Thermomix PL" to app.tmPl,
-        "Ania Gotuje" to app.webAnia, "Kwestia Smaku" to app.webKwestia,
+        "Ania Gotuje" to app.webAnia, "Kwestia Smaku" to app.webKwestia, "Mes recettes" to app.perso,
     )
 
     fun run(name: String, input: Map<String, Any?>): String = Json.write(when (name) {
@@ -52,6 +56,7 @@ internal class Tools(private val c: Context) {
         "get_recipe" -> recipe(input.str("id").orEmpty())
         "cooking_history" -> history((input["limit"] as? Number)?.toInt() ?: 20)
         "open_recipe" -> open(input.str("id").orEmpty())
+        "save_recipe" -> saveRecipe(input)
         "open_screen" -> openScreen(input)
         "open_app" -> openApp(input.str("name").orEmpty())
         "list_apps" -> mapOf("apps" to launchable().map { it.first })
@@ -132,6 +137,56 @@ internal class Tools(private val c: Context) {
             }
         }
         done.await(4, TimeUnit.SECONDS)
+        return out
+    }
+
+    /**
+     * Enregistre une recette reçue dans « Mes recettes ». Les réglages robot proposés sont vérifiés
+     * avec les règles de sécurité de la machine : un réglage refusé est retiré et l'étape marquée « à vérifier ».
+     */
+    private fun saveRecipe(input: Map<String, Any?>): Any {
+        val m = LinkedHashMap(input["recipe"].obj())
+        val title = m.str("title")?.trim().orEmpty()
+        if (title.isEmpty()) return mapOf("error" to "recette sans titre")
+        val repo = app.perso
+        var id = "perso-" + RecipeCodec.slug(title)
+        var n = 2
+        while (repo.get(id) != null && input["replace"] != true) id = "perso-" + RecipeCodec.slug(title) + "-" + n++
+        m["id"] = id
+        m["source"] = "user"
+        val item = Inbox.last
+        if (m.str("author").isNullOrBlank() && item?.from?.isNotEmpty() == true) m["author"] = tr("Envoyée par %s", item.from)
+        if (item?.url?.isNotEmpty() == true) m["notes"] = listOfNotNull(m.str("notes")?.takeIf { it.isNotBlank() }, tr("Source : %s", item.url)).joinToString("\n")
+        val parsed = RecipeCodec.fromMap(m, RecipeSource.USER) ?: return mapOf("error" to "recette illisible")
+        var refused = 0
+        val steps = parsed.steps.map { st ->
+            val mc = st.machine
+            if (mc != null && !mc.valid) { refused++; st.copy(machine = null, needsReview = true) } else st
+        }
+        // Photo : celle de la page web, ou la photo envoyée.
+        var image = ""
+        try {
+            val photo = item?.file
+            val bytes = when {
+                item == null -> null
+                item.imageUrl.isNotEmpty() -> Inbox.bytes(c, item.imageUrl, 8 * 1024 * 1024)
+                item.kind == Inbox.Kind.IMAGE && photo != null -> photo.readBytes()
+                else -> null
+            }
+            if (bytes != null) {
+                java.io.File(repo.imagesDir, "$id.jpg").writeBytes(Inbox.jpeg(bytes, 720))
+                image = "$id.jpg"
+            }
+        } catch (_: Exception) {
+        }
+        val favorite = input["favorite"] == true
+        val r = parsed.copy(id = id, steps = steps, image = image.ifEmpty { parsed.image }, favorite = favorite)
+        repo.upsertAll(listOf(r))
+        if (favorite) repo.setFavorite(id, true)
+        app.log.write("message", "recette ajoutée : ${r.title} (${r.machineSteps} étapes robot)")
+        val out = linkedMapOf<String, Any?>("ok" to true, "id" to id, "title" to r.title, "robot_steps" to r.machineSteps,
+            "refused_settings" to refused, "favorite" to favorite)
+        if (input["open"] != false) onUi { a -> a.push(RecipeScreen(a, r, repo)); true }
         return out
     }
 
@@ -318,7 +373,37 @@ internal class Tools(private val c: Context) {
             linkedMapOf<String, Any?>("type" to type, "description" to description) + extra
 
         val DEFINITIONS: List<Map<String, Any?>> = listOf(
-            tool("search_recipes", "Cherche dans les recettes du robot (Lidl et Thermomix, FR et PL). Requête en mots-clés (plat, ingrédient, type) ; vide = recettes au hasard (avec favorites_only pour les favoris).", mapOf(
+            tool("save_recipe", "Enregistre dans « Mes recettes » une recette reçue d'un téléphone, UNIQUEMENT après l'accord de la personne. " +
+                "Rédige-la en français (ou dans sa langue d'origine si la personne le préfère), quantités pour le nombre de personnes d'origine. " +
+                "Si elle est faisable au robot, mets les réglages dans machine pour les étapes concernées : program manuel (seconds, speed 1 à 10, tempC parmi 0,37,45,50,…,125,130 ; " +
+                "au-dessus de 60 °C vitesse 3 au plus ; reverse=true pour remuer sans hacher, vitesse 3 au plus ; vitesse 7 à 10 : 15 min au plus), petrir (seconds ≤ 120), vapeur, rissoler (seconds ≤ 840), turbo (pulses). " +
+                "Les étapes hors robot (four, poêle, repos…) n'ont pas de machine.", mapOf(
+                "recipe" to linkedMapOf<String, Any?>("type" to "object", "description" to "recette", "properties" to linkedMapOf(
+                    "title" to p("string", "titre"),
+                    "category" to p("string", "catégorie (entrée, plat, dessert, boulangerie…)"),
+                    "servings" to p("integer", "nombre de personnes"),
+                    "prepMinutes" to p("integer", "préparation en minutes"),
+                    "totalMinutes" to p("integer", "durée totale en minutes"),
+                    "difficulty" to p("integer", "1 facile, 2 moyen, 3 difficile"),
+                    "tags" to linkedMapOf("type" to "array", "items" to mapOf("type" to "string")),
+                    "notes" to p("string", "conseils, adaptation au robot, cuisson au four…"),
+                    "ingredients" to linkedMapOf("type" to "array", "items" to linkedMapOf("type" to "object", "properties" to linkedMapOf(
+                        "group" to p("string", "nom du groupe (pâte, garniture…) ou vide"),
+                        "items" to linkedMapOf("type" to "array", "items" to linkedMapOf("type" to "object", "properties" to linkedMapOf(
+                            "qty" to p("string", "quantité, ex. 250"), "unit" to p("string", "g, ml, c. à s.…"),
+                            "name" to p("string", "ingrédient"), "note" to p("string", "précision"))))))),
+                    "steps" to linkedMapOf("type" to "array", "items" to linkedMapOf("type" to "object", "properties" to linkedMapOf(
+                        "text" to p("string", "instruction de l'étape"),
+                        "machine" to linkedMapOf("type" to "object", "description" to "réglage robot de l'étape, absent si l'étape se fait hors robot", "properties" to linkedMapOf(
+                            "program" to p("string", "manuel, petrir, vapeur, rissoler ou turbo"),
+                            "seconds" to p("integer", "durée"), "speed" to p("integer", "vitesse 1 à 10"),
+                            "tempC" to p("integer", "température °C, 0 sans chauffe"), "reverse" to p("boolean", "sens inverse"),
+                            "accessory" to p("string", "blade ou whisk (fouet)"), "pulses" to p("integer", "impulsions Turbo"))))))),
+                ), "required" to listOf("title", "ingredients", "steps")),
+                "favorite" to p("boolean", "ajouter aussi aux favoris"),
+                "open" to p("boolean", "ouvrir la recette à l'écran (par défaut oui)"),
+            ), listOf("recipe")),
+            tool("search_recipes", "Cherche dans toutes les recettes du robot (Lidl et Thermomix FR et PL, Ania Gotuje, Kwestia Smaku, Mes recettes). Requête en mots-clés (plat, ingrédient, type) ; vide = recettes au hasard (avec favorites_only pour les favoris).", mapOf(
                 "query" to p("string", "mots-clés, ex. « poulet curry », « soupe », « dessert chocolat » ; en polonais pour les recettes PL"),
                 "max_minutes" to p("integer", "durée totale maximale"),
                 "favorites_only" to p("boolean", "seulement les favoris de la famille"),
