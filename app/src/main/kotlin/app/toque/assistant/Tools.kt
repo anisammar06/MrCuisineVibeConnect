@@ -372,34 +372,51 @@ internal class Tools(private val c: Context) {
         private fun p(type: String, description: String, extra: Map<String, Any?> = emptyMap()) =
             linkedMapOf<String, Any?>("type" to type, "description" to description) + extra
 
+        private fun schemaObj(description: String, props: Map<String, Any?>, required: List<String> = emptyList()): Map<String, Any?> =
+            linkedMapOf("type" to "object", "description" to description, "properties" to props, "required" to required)
+
+        private fun arr(items: Map<String, Any?>): Map<String, Any?> = linkedMapOf("type" to "array", "items" to items)
+
+        /** Recette au format de Toque (voir RecipeCodec). */
+        private val RECIPE_SCHEMA: Map<String, Any?> = schemaObj("recette", linkedMapOf(
+            "title" to p("string", "titre"),
+            "category" to p("string", "catégorie (entrée, plat, dessert, boulangerie…)"),
+            "servings" to p("integer", "nombre de personnes"),
+            "prepMinutes" to p("integer", "préparation en minutes"),
+            "totalMinutes" to p("integer", "durée totale en minutes"),
+            "difficulty" to p("integer", "1 facile, 2 moyen, 3 difficile"),
+            "tags" to arr(mapOf("type" to "string")),
+            "notes" to p("string", "conseils, adaptation au robot, cuisson au four…"),
+            "ingredients" to arr(schemaObj("groupe d'ingrédients", linkedMapOf(
+                "group" to p("string", "nom du groupe (pâte, garniture…) ou vide"),
+                "items" to arr(schemaObj("ingrédient", linkedMapOf(
+                    "qty" to p("string", "quantité, ex. 250"),
+                    "unit" to p("string", "g, ml, c. à s.…"),
+                    "name" to p("string", "ingrédient"),
+                    "note" to p("string", "précision"),
+                ), listOf("name"))),
+            ))),
+            "steps" to arr(schemaObj("étape", linkedMapOf(
+                "text" to p("string", "instruction de l'étape"),
+                "machine" to schemaObj("réglage robot de l'étape, absent si l'étape se fait hors robot", linkedMapOf(
+                    "program" to p("string", "manuel, petrir, vapeur, rissoler ou turbo"),
+                    "seconds" to p("integer", "durée"),
+                    "speed" to p("integer", "vitesse 1 à 10"),
+                    "tempC" to p("integer", "température °C, 0 sans chauffe"),
+                    "reverse" to p("boolean", "sens inverse"),
+                    "accessory" to p("string", "blade ou whisk (fouet)"),
+                    "pulses" to p("integer", "impulsions Turbo"),
+                ), listOf("program")),
+            ), listOf("text"))),
+        ), listOf("title", "ingredients", "steps"))
+
         val DEFINITIONS: List<Map<String, Any?>> = listOf(
             tool("save_recipe", "Enregistre dans « Mes recettes » une recette reçue d'un téléphone, UNIQUEMENT après l'accord de la personne. " +
                 "Rédige-la en français (ou dans sa langue d'origine si la personne le préfère), quantités pour le nombre de personnes d'origine. " +
                 "Si elle est faisable au robot, mets les réglages dans machine pour les étapes concernées : program manuel (seconds, speed 1 à 10, tempC parmi 0,37,45,50,…,125,130 ; " +
                 "au-dessus de 60 °C vitesse 3 au plus ; reverse=true pour remuer sans hacher, vitesse 3 au plus ; vitesse 7 à 10 : 15 min au plus), petrir (seconds ≤ 120), vapeur, rissoler (seconds ≤ 840), turbo (pulses). " +
                 "Les étapes hors robot (four, poêle, repos…) n'ont pas de machine.", mapOf(
-                "recipe" to linkedMapOf<String, Any?>("type" to "object", "description" to "recette", "properties" to linkedMapOf(
-                    "title" to p("string", "titre"),
-                    "category" to p("string", "catégorie (entrée, plat, dessert, boulangerie…)"),
-                    "servings" to p("integer", "nombre de personnes"),
-                    "prepMinutes" to p("integer", "préparation en minutes"),
-                    "totalMinutes" to p("integer", "durée totale en minutes"),
-                    "difficulty" to p("integer", "1 facile, 2 moyen, 3 difficile"),
-                    "tags" to linkedMapOf("type" to "array", "items" to mapOf("type" to "string")),
-                    "notes" to p("string", "conseils, adaptation au robot, cuisson au four…"),
-                    "ingredients" to linkedMapOf("type" to "array", "items" to linkedMapOf("type" to "object", "properties" to linkedMapOf(
-                        "group" to p("string", "nom du groupe (pâte, garniture…) ou vide"),
-                        "items" to linkedMapOf("type" to "array", "items" to linkedMapOf("type" to "object", "properties" to linkedMapOf(
-                            "qty" to p("string", "quantité, ex. 250"), "unit" to p("string", "g, ml, c. à s.…"),
-                            "name" to p("string", "ingrédient"), "note" to p("string", "précision"))))))),
-                    "steps" to linkedMapOf("type" to "array", "items" to linkedMapOf("type" to "object", "properties" to linkedMapOf(
-                        "text" to p("string", "instruction de l'étape"),
-                        "machine" to linkedMapOf("type" to "object", "description" to "réglage robot de l'étape, absent si l'étape se fait hors robot", "properties" to linkedMapOf(
-                            "program" to p("string", "manuel, petrir, vapeur, rissoler ou turbo"),
-                            "seconds" to p("integer", "durée"), "speed" to p("integer", "vitesse 1 à 10"),
-                            "tempC" to p("integer", "température °C, 0 sans chauffe"), "reverse" to p("boolean", "sens inverse"),
-                            "accessory" to p("string", "blade ou whisk (fouet)"), "pulses" to p("integer", "impulsions Turbo"))))))),
-                ), "required" to listOf("title", "ingredients", "steps")),
+                "recipe" to RECIPE_SCHEMA,
                 "favorite" to p("boolean", "ajouter aussi aux favoris"),
                 "open" to p("boolean", "ouvrir la recette à l'écran (par défaut oui)"),
             ), listOf("recipe")),
