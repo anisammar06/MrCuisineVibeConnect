@@ -94,6 +94,7 @@ Tu as déjà annoncé que tu l'analyses. Fais maintenant, dans l'ordre :
  - sinon, si elle est faisable (entièrement ou en partie) : dis-le et propose de l'ajouter à « Mes recettes », adaptée au robot ;
  - si elle n'est pas faisable au robot : dis-le clairement, puis propose avec plaisir de l'enregistrer quand même dans « Mes recettes » et les favoris, de l'ouvrir et de l'accompagner pas à pas.
 Si le document imprimé est vide ou illisible (certains sites masquent la recette à l'impression), ne t'arrête pas : retrouve la recette sur internet avec la recherche web à partir du titre du document « ${i.text} », puis lis la page avec read_web_page, et continue normalement en disant d'où vient la recette.
+Pour un document imprimé ou une photo, avant d'enregistrer, retrouve si possible la page d'origine (recherche web avec le titre, puis read_web_page) : elle donne la photo de la recette et les images des étapes à mettre dans save_recipe (photo, et image de chaque étape quand une image correspond clairement à l'étape).
 N'enregistre rien et n'ouvre rien tant que la personne n'a pas dit oui. Quand elle accepte, utilise save_recipe (avec open=true ; favorite=true si non faisable au robot ou si elle le demande), ou open_recipe pour la recette déjà présente."""
     }
 
@@ -161,6 +162,23 @@ N'enregistre rien et n'ouvre rien tant que la personne n'a pas dit oui. Quand el
         val extra = i.text.replace(i.url, "").trim()
         if (extra.isNotEmpty()) b.append("Texte joint au partage : ").append(extra.take(500)).append('\n')
         if (ld.isNotEmpty()) b.append("Données de recette de la page (schema.org JSON-LD) :\n").append(ld).append('\n')
+        // Photos de la page (principale et étapes) : l'assistant peut les rattacher à la recette enregistrée.
+        val imgs = LinkedHashMap<String, String>()
+        if (i.imageUrl.isNotEmpty()) imgs[i.imageUrl] = "photo principale (og:image)"
+        Regex("<img[^>]*>", RegexOption.IGNORE_CASE).findAll(html).forEach { m ->
+            val tag = m.value
+            val src = Regex("(?:data-src|data-lazy-src|src)=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).findAll(tag)
+                .map { it.groupValues[1].replace("&amp;", "&") }.firstOrNull { !it.startsWith("data:") }
+                ?: Regex("srcset=[\"']([^\"' ]+)", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)
+                ?: return@forEach
+            val abs = try { URL(URL(i.url), src).toString() } catch (_: Exception) { return@forEach }
+            val low = abs.lowercase()
+            if (listOf("logo", "icon", "sprite", "avatar", "pixel", "tracking", ".svg", ".gif").any { it in low }) return@forEach
+            val alt = Regex("alt=[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1).orEmpty()
+            if (imgs.size < 30) imgs.putIfAbsent(abs, alt.ifEmpty { "(sans légende)" })
+        }
+        if (imgs.isNotEmpty()) b.append("Images de la page (adresse — légende) :\n")
+            .append(imgs.entries.joinToString("\n") { "- ${it.key} — ${it.value.take(100)}" }).append('\n')
         b.append("Texte de la page :\n").append(text.take(if (ld.isNotEmpty()) 6_000 else 18_000))
         return listOf(textBlock(b.toString()))
     }

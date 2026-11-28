@@ -67,6 +67,18 @@ class RecipeScreen(a: MainActivity, val recipe: Recipe, private val repo: app.to
         favLabel = Ui.text(c, "", 18f, Ui.TEXT, Ui.MEDIUM)
         fav.addView(favLabel, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.u(8) })
         actions.addView(fav)
+        // Recettes ajoutées depuis un téléphone : elles peuvent être supprimées (avec confirmation).
+        if (recipe.id.startsWith("perso-")) {
+            actions.addView(Ui.button(c, tr("Supprimer"), Ui.Style.GHOST, Icon.Kind.CLOSE, height = 66) {
+                a.confirm(tr("Supprimer la recette ?"), tr("« %s » sera retirée de « Mes recettes ». Cette action est définitive.", recipe.title),
+                    tr("Supprimer"), danger = true) {
+                    Thread {
+                        a.app.perso.delete(recipe.id)
+                        a.runOnUiThread { a.toast(tr("Recette supprimée")); a.back() }
+                    }.start()
+                }
+            }, Ui.lp(Ui.WRAP, Ui.WRAP, l = 12))
+        }
         left.addView(actions, Ui.lp(t = 14))
 
         val ing = Ui.vertical(c)

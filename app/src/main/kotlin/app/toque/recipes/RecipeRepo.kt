@@ -185,6 +185,17 @@ class RecipeRepo(private val context: Context, val lang: String = "fr") {
         }.get()
     }
 
+    /** Supprime une recette (et sa photo, et des favoris). */
+    fun delete(id: String) {
+        exec.submit {
+            val db = helper.writableDatabase
+            db.delete("recipes", "id = ?", arrayOf(id))
+            db.delete("favorites", "id = ?", arrayOf(id))
+            File(imagesDir, "$id.jpg").delete()
+            rebuild()
+        }.get()
+    }
+
     /** Recharge l'index de recherche (après des mises à jour sans [rebuild]). */
     fun refresh() {
         exec.submit { rebuild() }.get()

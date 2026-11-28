@@ -166,13 +166,17 @@ internal class Tools(private val c: Context) {
         var refused = 0
         val steps = parsed.steps.map { st ->
             val mc = st.machine
-            if (mc != null && !mc.valid) { refused++; st.copy(machine = null, needsReview = true) } else st
+            val s2 = if (mc != null && !mc.valid) { refused++; st.copy(machine = null, needsReview = true) } else st
+            // Images d'étapes : adresses web seulement (affichées et gardées en cache au premier affichage).
+            if (s2.image.isNotEmpty() && !s2.image.startsWith("http")) s2.copy(image = "") else s2
         }
         // Photo : celle de la page web, ou la photo envoyée.
         var image = ""
+        val photoUrl = m.str("photo")?.takeIf { it.startsWith("http") }
         try {
             val photo = item?.file
             val bytes = when {
+                photoUrl != null -> Inbox.bytes(c, photoUrl, 8 * 1024 * 1024)
                 item == null -> null
                 item.imageUrl.isNotEmpty() -> Inbox.bytes(c, item.imageUrl, 8 * 1024 * 1024)
                 item.kind == Inbox.Kind.IMAGE && photo != null -> photo.readBytes()
@@ -386,6 +390,7 @@ internal class Tools(private val c: Context) {
         /** Recette au format de Toque (voir RecipeCodec). */
         private val RECIPE_SCHEMA: Map<String, Any?> = schemaObj("recette", linkedMapOf(
             "title" to p("string", "titre"),
+            "photo" to p("string", "adresse (https) de la photo principale de la recette, trouvée sur sa page web"),
             "category" to p("string", "catégorie (entrée, plat, dessert, boulangerie…)"),
             "servings" to p("integer", "nombre de personnes"),
             "prepMinutes" to p("integer", "préparation en minutes"),
@@ -404,6 +409,7 @@ internal class Tools(private val c: Context) {
             ))),
             "steps" to arr(schemaObj("étape", linkedMapOf(
                 "text" to p("string", "instruction de l'étape"),
+                "image" to p("string", "adresse (https) de l'image de cette étape sur la page d'origine, si elle existe"),
                 "machine" to schemaObj("réglage robot de l'étape, absent si l'étape se fait hors robot", linkedMapOf(
                     "program" to p("string", "manuel, petrir, vapeur, rissoler ou turbo"),
                     "seconds" to p("integer", "durée"),

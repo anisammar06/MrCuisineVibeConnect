@@ -700,5 +700,9 @@
   "Source : %s": "Source: %s",
   "Enregistrer la famille": "Save family",
   "Sur n'importe quel téléphone (iPhone ou Android), sans appli : ouvrez la recette, Partager › Imprimer, choisissez l'imprimante « Robot cuisine ». Rien n'est imprimé : l'assistant reçoit la page et l'analyse.": "On any phone (iPhone or Android), no app needed: open the recipe, Share › Print, choose the “Robot cuisine” printer. Nothing is printed: the assistant receives the page and analyses it.",
-  "Le robot apparaît comme imprimante « Robot cuisine »": "The robot shows up as the “Robot cuisine” printer"
+  "Le robot apparaît comme imprimante « Robot cuisine »": "The robot shows up as the “Robot cuisine” printer",
+  "Supprimer": "Delete",
+  "Supprimer la recette ?": "Delete this recipe?",
+  "« %s » sera retirée de « Mes recettes ». Cette action est définitive.": "“%s” will be removed from “My recipes”. This cannot be undone.",
+  "Recette supprimée": "Recipe deleted"
 }
